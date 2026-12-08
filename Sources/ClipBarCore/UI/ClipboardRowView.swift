@@ -15,6 +15,10 @@ public struct ClipboardRowView: View {
 
     @Environment(\.colorScheme) private var colorScheme
     @State private var isHovered: Bool = false
+    @State private var thumbnail: NSImage?
+
+    /// Rows draw images at 72×48 pt; 200 px covers 2× Retina with aspect-fill cropping.
+    private static let thumbnailPixelSize = 200
 
     public init(
         item: ClipboardItem,
@@ -45,8 +49,9 @@ public struct ClipboardRowView: View {
         case .image:
             return true
         case .text:
+            // utf8.count is O(1); `count` (grapheme clusters) would walk the whole string on every render.
             let text = item.textContent ?? ""
-            return text.count > 110 || text.contains("\n")
+            return text.utf8.count > 110 || text.utf8.contains(10)
         case .file:
             return false
         }
@@ -58,42 +63,52 @@ public struct ClipboardRowView: View {
                 let plainOnly = NSEvent.modifierFlags.contains(.shift)
                 onActivate(plainOnly)
             } label: {
-                VStack(alignment: .leading, spacing: 7) {
+                VStack(alignment: .leading, spacing: 5) {
                     mainBodyContent
 
                     HStack(spacing: 5) {
                         sourceAppBadge
 
-                        Text("•")
-                            .font(.system(size: 9.5))
+                        Text("·")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(.quaternary)
+
+                        Text(Self.shortRelativeTime(from: item.createdAt))
+                            .font(.system(size: 10, weight: .regular))
                             .foregroundStyle(.tertiary)
 
-                        Text(item.subtitleSummary)
-                            .font(.system(size: 10, weight: .medium))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-
-                        Spacer(minLength: isHovered ? 84 : 4)
-
-                        if !isHovered {
-                            trailingIdleBadges
+                        if item.kind == .image, let bytes = item.imageByteSize {
+                            Text("·")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(.quaternary)
+                            Text(ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file))
+                                .font(.system(size: 10, weight: .regular))
+                                .foregroundStyle(.tertiary)
+                                .lineLimit(1)
                         }
+
+                        Spacer(minLength: isHovered ? 88 : 8)
+
+                        trailingIdleBadges
+                            .opacity(isHovered ? 0 : 1)
                     }
+                    .frame(height: 18)
                 }
-                .padding(.horizontal, 11)
-                .padding(.vertical, 9)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
             .buttonStyle(.plain)
 
             if isHovered {
                 hoverActionButtons
-                    .padding(.trailing, 9)
-                    .padding(.bottom, 7)
+                    .padding(.trailing, 8)
+                    .padding(.bottom, 6)
             }
         }
         .background(platterBackground)
+        .task(id: item.id) { await loadThumbnailIfNeeded() }
         .onHover { hovering in
             isHovered = hovering
             if hovering {
@@ -135,60 +150,56 @@ public struct ClipboardRowView: View {
         case .text:
             HStack(alignment: .top, spacing: 8) {
                 if let color = item.detectedColor {
-                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    RoundedRectangle(cornerRadius: 4, style: .continuous)
                         .fill(Color(red: color.red, green: color.green, blue: color.blue))
-                        .frame(width: 16, height: 16)
+                        .frame(width: 14, height: 14)
                         .overlay(
-                            RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                .strokeBorder(Color.white.opacity(0.45), lineWidth: 0.75)
+                            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                .strokeBorder(Color.primary.opacity(0.18), lineWidth: 0.5)
                         )
-                        .padding(.top, 1)
+                        .padding(.top, 2)
                 }
 
                 Text(item.primaryDisplayTitle)
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.system(size: 12.5, weight: .regular))
                     .foregroundStyle(.primary)
-                    .lineLimit(3)
+                    .lineSpacing(1.5)
+                    .lineLimit(2)
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
 
         case .image:
             HStack(alignment: .center, spacing: 10) {
-                if let thumb = storage.thumbnailImage(for: item, maxPixelSize: 320) {
+                if let thumb = thumbnail {
                     Image(nsImage: thumb)
                         .resizable()
                         .aspectRatio(contentMode: .fill)
-                        .frame(width: 86, height: 54)
-                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        .frame(width: 72, height: 48)
+                        .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
                         .overlay(
-                            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                .strokeBorder(Color.white.opacity(colorScheme == .dark ? 0.16 : 0.45), lineWidth: 0.6)
+                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .strokeBorder(Color.primary.opacity(colorScheme == .dark ? 0.14 : 0.10), lineWidth: 0.5)
                         )
                 } else {
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .fill(Color.white.opacity(0.08))
-                        .frame(width: 86, height: 54)
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(Color.primary.opacity(0.06))
+                        .frame(width: 72, height: 48)
                         .overlay(
                             Image(systemName: "photo")
-                                .font(.system(size: 16))
+                                .font(.system(size: 14))
                                 .foregroundStyle(.secondary)
                         )
                 }
 
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 5) {
-                        Image(systemName: "photo.fill")
-                            .font(.system(size: 10.5))
-                            .foregroundStyle(Color.accentColor)
-                        Text(item.primaryDisplayTitle)
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(.primary)
-                            .lineLimit(1)
-                    }
-                    Text("Click to copy full PNG • ⌘Y to zoom")
-                        .font(.system(size: 10, weight: .regular))
-                        .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 2.5) {
+                    Text(item.primaryDisplayTitle)
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    Text("⌘Y to preview")
+                        .font(.system(size: 10.5, weight: .regular))
+                        .foregroundStyle(.tertiary)
                         .lineLimit(1)
                 }
 
@@ -235,40 +246,31 @@ public struct ClipboardRowView: View {
 
     @ViewBuilder
     private var trailingIdleBadges: some View {
-        HStack(spacing: 5) {
+        HStack(spacing: 6) {
             if item.detectedURL != nil {
                 Image(systemName: "link")
-                    .font(.system(size: 9.5, weight: .semibold))
-                    .foregroundStyle(Color.accentColor)
+                    .font(.system(size: 9.5, weight: .medium))
+                    .foregroundStyle(.secondary)
             }
 
             if item.isPinned {
                 Image(systemName: "pin.fill")
-                    .font(.system(size: 9.5, weight: .semibold))
+                    .font(.system(size: 9.5, weight: .medium))
                     .foregroundStyle(.orange)
             }
 
-            Text(Self.shortRelativeTime(from: item.createdAt))
-                .font(.system(size: 9.5, weight: .medium))
-                .foregroundStyle(.tertiary)
-
             if let badge = indexBadge, (1...9).contains(badge) {
                 Text("⌘\(badge)")
-                    .font(.system(size: 9.5, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.secondary.opacity(0.75))
-                    .padding(.horizontal, 4.5)
-                    .padding(.vertical, 1.5)
-                    .background(
-                        Capsule()
-                            .fill(Color.white.opacity(colorScheme == .dark ? 0.07 : 0.35))
-                    )
+                    .font(.system(size: 9.5, weight: .medium, design: .rounded))
+                    .foregroundStyle(.tertiary)
+                    .monospacedDigit()
             }
         }
     }
 
     @ViewBuilder
     private var hoverActionButtons: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 2) {
             if let urlStr = item.detectedURL, let url = URL(string: urlStr) {
                 rowIconButton(systemName: "arrow.up.right", helpText: "Open URL") {
                     NSWorkspace.shared.open(url)
@@ -276,13 +278,13 @@ public struct ClipboardRowView: View {
             }
 
             if canPreview {
-                rowIconButton(systemName: "arrow.up.left.and.arrow.down.right", helpText: "Quick Preview (⌘Y)") {
+                rowIconButton(systemName: "eye", helpText: "Quick Preview (⌘Y)") {
                     onPreview()
                 }
             }
 
             rowIconButton(
-                systemName: item.isPinned ? "pin.slash.fill" : "pin.fill",
+                systemName: item.isPinned ? "pin.slash.fill" : "pin",
                 tint: item.isPinned ? .orange : .secondary,
                 helpText: item.isPinned ? "Unpin" : "Pin to Top (⌘P)"
             ) {
@@ -303,46 +305,49 @@ public struct ClipboardRowView: View {
     ) -> some View {
         Button(action: action) {
             Image(systemName: systemName)
-                .font(.system(size: 9.5, weight: .semibold))
+                .font(.system(size: 10, weight: .medium))
                 .foregroundStyle(tint)
-                .frame(width: 20, height: 18)
+                .frame(width: 21, height: 18)
                 .background(
-                    Circle()
-                        .fill(Color.white.opacity(colorScheme == .dark ? 0.14 : 0.52))
+                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        .fill(Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.07))
                 )
         }
         .buttonStyle(.plain)
         .help(helpText)
     }
 
+    /// Neutral, `primary`-based fills (same as RecBar / PulseBar), so rows never tint the glass milky-white.
     private var platterBackground: some View {
-        let baseAlpha: Double = {
-            if isSelected {
-                return colorScheme == .dark ? 0.13 : 0.54
-            } else if isHovered {
-                return colorScheme == .dark ? 0.10 : 0.44
-            } else {
-                return colorScheme == .dark ? 0.06 : 0.30
-            }
-        }()
+        let dark = colorScheme == .dark
+        let fillColor: Color = (isSelected || isHovered)
+            ? Color.primary.opacity(dark ? 0.09 : 0.065)
+            : Color.primary.opacity(dark ? 0.03 : 0.022)
+        let borderColor: Color = isSelected ? Color.primary.opacity(dark ? 0.12 : 0.09) : .clear
 
-        let borderAlpha: Double = {
-            if isSelected {
-                return colorScheme == .dark ? 0.24 : 0.68
-            } else {
-                return colorScheme == .dark ? 0.11 : 0.45
-            }
-        }()
-
-        return RoundedRectangle(cornerRadius: 15, style: .continuous)
-            .fill(Color.white.opacity(baseAlpha))
+        return RoundedRectangle(cornerRadius: 10, style: .continuous)
+            .fill(fillColor)
             .overlay(
-                RoundedRectangle(cornerRadius: 15, style: .continuous)
-                    .strokeBorder(
-                        isSelected ? Color.accentColor.opacity(0.48) : Color.white.opacity(borderAlpha),
-                        lineWidth: isSelected ? 1.0 : 0.5
-                    )
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(borderColor, lineWidth: 0.5)
             )
+    }
+
+    /// Decodes the thumbnail off the main thread (ImageIO), then caches it.
+    private func loadThumbnailIfNeeded() async {
+        guard item.kind == .image else { return }
+        let size = Self.thumbnailPixelSize
+        if let cached = storage.cachedThumbnail(for: item, maxPixelSize: size) {
+            thumbnail = cached
+            return
+        }
+        let item = self.item, storage = self.storage
+        guard let cg = await Task.detached(priority: .userInitiated, operation: {
+            storage.decodeThumbnail(for: item, maxPixelSize: size)
+        }).value else { return }
+        let image = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+        storage.storeThumbnail(image, cgImage: cg, for: item, maxPixelSize: size)
+        thumbnail = image
     }
 
     private static func shortRelativeTime(from date: Date) -> String {

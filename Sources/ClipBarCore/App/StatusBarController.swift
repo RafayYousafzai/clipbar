@@ -92,7 +92,7 @@ private final class ExteriorRoundedShadowView: NSView {
 
 @MainActor
 public final class StatusBarController: NSObject {
-    private static let cardCornerRadius: CGFloat = 26.0
+    private static let cardCornerRadius: CGFloat = 22.0
     private static let shadowMarginSide: CGFloat = 24.0
     private static let shadowMarginBottom: CGFloat = 28.0
     private static let shadowMarginTop: CGFloat = 6.0

@@ -10,20 +10,34 @@ public final class ClipboardStore {
     public let storage: DiskStorage
     public let monitor: PasteboardMonitor
 
-    public private(set) var items: [ClipboardItem] = []
-    public var searchQuery: String = ""
-    public var selectedFilter: ClipboardFilter = .all
+    public private(set) var items: [ClipboardItem] = [] {
+        didSet { recomputeDerived() }
+    }
+    public var searchQuery: String = "" {
+        didSet { if searchQuery != oldValue { recomputeFiltered() } }
+    }
+    public var selectedFilter: ClipboardFilter = .all {
+        didSet { if selectedFilter != oldValue { recomputeFiltered() } }
+    }
+    /// Cached: SwiftUI reads these many times per render (and on every hover).
+    public private(set) var filteredItems: [ClipboardItem] = []
+    public private(set) var unpinnedCount: Int = 0
     public var selectedItemID: UUID?
     public var activeClipboardHash: String?
     public var previewingItem: ClipboardItem?
     public var copiedFeedbackItemID: UUID?
     public var searchFocusRequestID: Int = 0
+    public var keyboardScrollRequestID: Int = 0
 
     @ObservationIgnored
     public var onStructureChanged: (() -> Void)?
 
     @ObservationIgnored
     public var onItemCopiedRequestClose: ((Bool) -> Void)?
+
+    /// Keeps the lazy TIFF provider alive while our item is on the pasteboard.
+    @ObservationIgnored
+    private var tiffProvider: LazyTIFFProvider?
 
     public init(
         preferences: PreferencesStore? = nil,
@@ -39,9 +53,10 @@ public final class ClipboardStore {
         self.monitor = resolvedMonitor
 
         // Drop any legacy non-image Finder file items (.mp4, .pdf, etc.)
-        let loadedItems = resolvedStorage.loadItemsSynchronously().filter { $0.kind != .file }
+        let storedItems = resolvedStorage.loadItemsSynchronously()
+        let loadedItems = storedItems.filter { $0.kind != .file }
         self.items = Self.sortedItems(loadedItems)
-        if loadedItems.count != resolvedStorage.loadItemsSynchronously().count {
+        if loadedItems.count != storedItems.count {
             resolvedStorage.saveItemsAsync(self.items)
         }
         self.selectedItemID = self.items.first?.id
@@ -49,6 +64,12 @@ public final class ClipboardStore {
 
         resolvedPrefs.onMaxHistoryChanged = { [weak self] _ in
             self?.enforceRetentionLimitAndPersist()
+        }
+
+        // No polling at all while capture is paused.
+        resolvedPrefs.onCapturePausedChanged = { [weak self] paused in
+            guard let self, self.isMonitoring else { return }
+            if paused { self.monitor.stop() } else { self.monitor.start() }
         }
 
         resolvedMonitor.isPausedProvider = { [weak resolvedPrefs] in
@@ -64,19 +85,30 @@ public final class ClipboardStore {
         }
     }
 
+    @ObservationIgnored
+    private var isMonitoring = false
+
     public func startMonitoring() {
-        monitor.start()
+        isMonitoring = true
+        if !preferences.isCapturePaused { monitor.start() }
     }
 
     public func shutdown() {
+        isMonitoring = false
         monitor.stop()
         storage.saveItemsSynchronously(items)
     }
 
     // MARK: - Filtered View
 
-    public var filteredItems: [ClipboardItem] {
-        items.filter { item in
+    private func recomputeDerived() {
+        unpinnedCount = items.reduce(0) { $0 + ($1.isPinned ? 0 : 1) }
+        recomputeFiltered()
+    }
+
+    private func recomputeFiltered() {
+        let query = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        filteredItems = items.filter { item in
             let matchesTab: Bool
             switch selectedFilter {
             case .all:
@@ -89,12 +121,8 @@ public final class ClipboardStore {
                 matchesTab = item.isPinned
             }
             guard matchesTab else { return false }
-            return item.matchesSearch(searchQuery)
+            return item.matchesSearch(trimmedQuery: query)
         }
-    }
-
-    public var unpinnedCount: Int {
-        items.filter { !$0.isPinned }.count
     }
 
     // MARK: - Ingest & Deduplication
@@ -239,9 +267,10 @@ public final class ClipboardStore {
             let pbItem = NSPasteboardItem()
             pbItem.setData(Data([1]), forType: PasteboardPrivacyFilter.selfWriteMarkerType)
             pbItem.setData(pngData, forType: .png)
-            if let tiffData = NSBitmapImageRep(data: pngData)?.tiffRepresentation {
-                pbItem.setData(tiffData, forType: .tiff)
-            }
+            // TIFF is only built if an app actually asks for it (it can be tens of MB for a screenshot).
+            let provider = LazyTIFFProvider(pngData: pngData)
+            pbItem.setDataProvider(provider, forTypes: [.tiff])
+            tiffProvider = provider
             pasteboard.writeObjects([pbItem])
 
         case .file:
@@ -297,10 +326,14 @@ public final class ClipboardStore {
         guard let currentID = selectedItemID,
               let currentIndex = visible.firstIndex(where: { $0.id == currentID }) else {
             selectedItemID = visible.first?.id
+            keyboardScrollRequestID &+= 1
             return
         }
         let nextIndex = max(0, min(visible.count - 1, currentIndex + delta))
-        selectedItemID = visible[nextIndex].id
+        if visible[nextIndex].id != selectedItemID {
+            selectedItemID = visible[nextIndex].id
+            keyboardScrollRequestID &+= 1
+        }
     }
 
     public static var hasAccessibilityPermissionForAutoPaste: Bool {
@@ -338,9 +371,11 @@ public final class ClipboardStore {
         let pinned = sorted.filter(\.isPinned)
         let unpinned = sorted.filter { !$0.isPinned }
         let keptUnpinned = Array(unpinned.prefix(preferences.maxHistoryCount))
+        let evicted = keptUnpinned.count < unpinned.count
         items = pinned + keptUnpinned
         persist(synchronously: persistSynchronously)
-        cleanupOrphanBlobs(synchronously: persistSynchronously)
+        // Listing the blobs folder is only needed when something was actually dropped.
+        if evicted { cleanupOrphanBlobs(synchronously: persistSynchronously) }
     }
 
     private func persist(synchronously: Bool) {
@@ -371,6 +406,20 @@ public final class ClipboardStore {
             }
             return lhs.createdAt > rhs.createdAt
         }
+    }
+}
+
+/// Supplies TIFF data for an image on the pasteboard only when another app requests it.
+private final class LazyTIFFProvider: NSObject, NSPasteboardItemDataProvider {
+    let pngData: Data
+
+    init(pngData: Data) {
+        self.pngData = pngData
+    }
+
+    func pasteboard(_ pasteboard: NSPasteboard?, item: NSPasteboardItem, provideDataForType type: NSPasteboard.PasteboardType) {
+        guard type == .tiff, let tiff = NSBitmapImageRep(data: pngData)?.tiffRepresentation else { return }
+        item.setData(tiff, forType: .tiff)
     }
 }
 

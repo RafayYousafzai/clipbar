@@ -92,7 +92,10 @@ public struct ClipboardItem: Codable, Identifiable, Equatable, Sendable {
     public var primaryDisplayTitle: String {
         switch kind {
         case .text:
-            return (textContent ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            // Only the first few hundred characters can ever be shown (2 lines); never process a whole log.
+            let text = textContent ?? ""
+            let head = text.utf8.count > 600 ? String(text.prefix(600)) : text
+            return head.trimmingCharacters(in: .whitespacesAndNewlines)
         case .image:
             if let w = imagePixelWidth, let h = imagePixelHeight {
                 return "Image \(w)×\(h)"
@@ -131,18 +134,20 @@ public struct ClipboardItem: Codable, Identifiable, Equatable, Sendable {
     }
 
     public func matchesSearch(_ query: String) -> Bool {
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return true }
-        let q = trimmed.lowercased()
+        matchesSearch(trimmedQuery: query.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
 
-        if let text = textContent?.lowercased(), text.contains(q) { return true }
-        if let app = sourceAppName?.lowercased(), app.contains(q) { return true }
-        if let url = detectedURL?.lowercased(), url.contains(q) { return true }
-        if let color = detectedColor?.hex.lowercased(), color.contains(q) { return true }
-        if let paths = filePaths, paths.contains(where: { $0.lowercased().contains(q) }) { return true }
-        if kind == .image && ("image".contains(q) || "screenshot".contains(q) || subtitleSummary.lowercased().contains(q)) {
-            return true
+    /// Case-insensitive search without lowercasing (and so copying) every item's text.
+    public func matchesSearch(trimmedQuery q: String) -> Bool {
+        guard !q.isEmpty else { return true }
+        func has(_ s: String?) -> Bool {
+            guard let s else { return false }
+            return s.range(of: q, options: [.caseInsensitive, .diacriticInsensitive]) != nil
         }
+        if has(textContent) || has(sourceAppName) || has(detectedURL) || has(detectedColor?.hex) { return true }
+        if let paths = filePaths, paths.contains(where: { has($0) }) { return true }
+        // "image" / "screenshot" / "1920 × 1080" find images.
+        if kind == .image && (has("image") || has("screenshot") || has(subtitleSummary)) { return true }
         return false
     }
 }

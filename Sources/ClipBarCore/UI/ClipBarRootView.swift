@@ -36,10 +36,13 @@ public struct ClipBarRootView: View {
                 historyListSection
             }
 
+            Divider()
+                .opacity(colorScheme == .dark ? 0.28 : 0.45)
+
             footerSection
         }
-        .padding(13)
-        .frame(width: 352)
+        .padding(12)
+        .frame(width: 360)
         .onAppear {
             launchAtLogin = store.preferences.launchAtLoginEnabled
         }
@@ -62,25 +65,25 @@ public struct ClipBarRootView: View {
     private var searchHeaderSection: some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 12, weight: .semibold))
+                .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(.secondary)
 
-            TextField("Search text, images, apps…", text: $store.searchQuery)
+            TextField("Search clipboard…", text: $store.searchQuery)
                 .textFieldStyle(.plain)
-                .font(.system(size: 12.5, weight: .medium))
+                .font(.system(size: 12.5, weight: .regular))
                 .focused($isSearchFocused)
 
             if store.preferences.isCapturePaused {
                 HStack(spacing: 3) {
                     Image(systemName: "pause.fill")
-                        .font(.system(size: 8.5))
+                        .font(.system(size: 8))
                     Text("Paused")
                         .font(.system(size: 9.5, weight: .semibold))
                 }
                 .foregroundStyle(.orange)
                 .padding(.horizontal, 6)
-                .padding(.vertical, 2.5)
-                .background(Capsule().fill(Color.orange.opacity(0.16)))
+                .padding(.vertical, 2)
+                .background(Capsule().fill(Color.orange.opacity(0.15)))
             }
 
             if !store.searchQuery.isEmpty {
@@ -94,66 +97,61 @@ public struct ClipBarRootView: View {
                 .buttonStyle(.plain)
             } else if store.preferences.globalHotKeyEnabled {
                 Text("⌥⌘V")
-                    .font(.system(size: 9.5, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.secondary.opacity(0.75))
-                    .padding(.horizontal, 5.5)
-                    .padding(.vertical, 2)
-                    .background(
-                        Capsule()
-                            .fill(Color.white.opacity(colorScheme == .dark ? 0.08 : 0.36))
-                    )
+                    .font(.system(size: 10, weight: .medium, design: .rounded))
+                    .foregroundStyle(.tertiary)
             }
         }
-        .padding(.horizontal, 11)
-        .padding(.vertical, 8.5)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7.5)
         .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(Color.white.opacity(colorScheme == .dark ? 0.075 : 0.36))
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(Color.primary.opacity(colorScheme == .dark ? 0.07 : 0.055))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .strokeBorder(Color.white.opacity(colorScheme == .dark ? 0.14 : 0.50), lineWidth: 0.5)
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.08), lineWidth: 0.5)
                 )
         )
     }
 
-    // MARK: - Filter Pills
+    // MARK: - Filter Tabs
 
     private var filterTabsRow: some View {
-        HStack(spacing: 5) {
-            ForEach(ClipboardFilter.allCases, id: \.rawValue) { filter in
-                let isActive = (store.selectedFilter == filter)
-                Button {
-                    store.selectedFilter = filter
-                } label: {
-                    Text(filter.rawValue)
-                        .font(.system(size: 11, weight: isActive ? .semibold : .medium))
-                        .foregroundStyle(isActive ? .primary : .secondary)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 4.5)
-                        .background(
-                            Capsule()
-                                .fill(
-                                    isActive
-                                        ? Color.white.opacity(colorScheme == .dark ? 0.16 : 0.62)
-                                        : Color.white.opacity(colorScheme == .dark ? 0.04 : 0.18)
-                                )
-                                .overlay(
-                                    Capsule()
-                                        .strokeBorder(
-                                            Color.white.opacity(isActive ? (colorScheme == .dark ? 0.22 : 0.70) : 0.0),
-                                            lineWidth: 0.5
-                                        )
-                                )
-                        )
+        HStack(spacing: 8) {
+            HStack(spacing: 2) {
+                ForEach(ClipboardFilter.allCases, id: \.rawValue) { filter in
+                    let isActive = (store.selectedFilter == filter)
+                    Button {
+                        store.selectedFilter = filter
+                    } label: {
+                        Text(filter.rawValue)
+                            .font(.system(size: 11, weight: isActive ? .semibold : .medium))
+                            .foregroundStyle(isActive ? .primary : .secondary)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 4)
+                            .background(
+                                Capsule()
+                                    .fill(
+                                        isActive
+                                            ? Color.primary.opacity(colorScheme == .dark ? 0.14 : 0.10)
+                                            : Color.clear
+                                    )
+                            )
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
             }
+            .padding(2.5)
+            .background(
+                Capsule()
+                    .fill(Color.primary.opacity(colorScheme == .dark ? 0.06 : 0.05))
+            )
 
             Spacer()
 
             Text("\(store.filteredItems.count)")
-                .font(.system(size: 10.5, weight: .semibold, design: .rounded))
-                .foregroundStyle(.secondary)
+                .font(.system(size: 10.5, weight: .medium, design: .rounded))
+                .foregroundStyle(.tertiary)
+                .monospacedDigit()
                 .padding(.trailing, 4)
         }
     }
@@ -164,42 +162,50 @@ public struct ClipBarRootView: View {
     private var historyListSection: some View {
         let visible = store.filteredItems
         if visible.isEmpty {
-            HStack(spacing: 9) {
+            HStack(spacing: 8) {
                 Image(systemName: store.searchQuery.isEmpty ? "doc.on.clipboard" : "magnifyingglass")
-                    .font(.system(size: 13))
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(.tertiary)
                 Text(emptyStateMessage)
-                    .font(.system(size: 11.5, weight: .medium))
+                    .font(.system(size: 11.5, weight: .regular))
                     .foregroundStyle(.secondary)
                 Spacer()
             }
-            .padding(.horizontal, 13)
-            .padding(.vertical, 18)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 20)
             .background(
-                RoundedRectangle(cornerRadius: 15, style: .continuous)
-                    .fill(Color.white.opacity(colorScheme == .dark ? 0.06 : 0.30))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 15, style: .continuous)
-                            .strokeBorder(Color.white.opacity(colorScheme == .dark ? 0.11 : 0.45), lineWidth: 0.5)
-                    )
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(Color.primary.opacity(colorScheme == .dark ? 0.04 : 0.035))
             )
         } else if visible.count <= 4 {
-            VStack(spacing: 6) {
+            VStack(spacing: 4) {
                 rowsContent(for: visible)
             }
         } else {
             ScrollViewReader { proxy in
                 ScrollView(.vertical, showsIndicators: true) {
-                    LazyVStack(spacing: 6) {
+                    LazyVStack(spacing: 4) {
                         rowsContent(for: visible)
                     }
+                    .padding(.vertical, 2)
+                    .padding(.trailing, 6)
                 }
-                .frame(maxHeight: 356)
-                .onChange(of: store.selectedItemID) { _, newID in
-                    if let newID {
+                .frame(maxHeight: 368)
+                .onChange(of: store.keyboardScrollRequestID) { _, _ in
+                    if let targetID = store.selectedItemID {
                         withAnimation(.easeOut(duration: 0.12)) {
-                            proxy.scrollTo(newID, anchor: .center)
+                            proxy.scrollTo(targetID, anchor: nil)
                         }
+                    }
+                }
+                .onChange(of: store.selectedFilter) { _, _ in
+                    if let firstID = store.filteredItems.first?.id {
+                        proxy.scrollTo(firstID, anchor: .top)
+                    }
+                }
+                .onChange(of: store.searchQuery) { _, _ in
+                    if let firstID = store.filteredItems.first?.id {
+                        proxy.scrollTo(firstID, anchor: .top)
                     }
                 }
             }
@@ -257,10 +263,10 @@ public struct ClipBarRootView: View {
     // MARK: - Footer & Settings Menu
 
     private var footerSection: some View {
-        HStack {
-            Text("Click or ↵ to copy • ⇧Click plain text")
-                .font(.system(size: 10, weight: .medium))
-                .foregroundStyle(.secondary.opacity(0.78))
+        HStack(spacing: 8) {
+            Text("↵ Copy  ·  ⇧Click Plain")
+                .font(.system(size: 10, weight: .regular))
+                .foregroundStyle(.tertiary)
 
             Spacer()
 
@@ -269,15 +275,14 @@ public struct ClipBarRootView: View {
                     store.clearUnpinned()
                 }
                 .buttonStyle(.plain)
-                .font(.system(size: 10.5, weight: .semibold))
-                .foregroundStyle(Color.accentColor)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(.secondary)
                 .help("Clear all unpinned items (pinned items are kept)")
-                .padding(.trailing, 4)
             }
 
             settingsMenu
         }
-        .padding(.horizontal, 4)
+        .padding(.horizontal, 2)
     }
 
     private var settingsMenu: some View {
@@ -353,14 +358,10 @@ public struct ClipBarRootView: View {
             }
             .keyboardShortcut("q")
         } label: {
-            Image(systemName: "gearshape.fill")
-                .font(.system(size: 11.5, weight: .medium))
+            Image(systemName: "gearshape")
+                .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(.secondary)
-                .frame(width: 24, height: 22)
-                .background(
-                    Circle()
-                        .fill(Color.white.opacity(colorScheme == .dark ? 0.08 : 0.35))
-                )
+                .frame(width: 22, height: 20)
         }
         .menuStyle(.borderlessButton)
         .fixedSize()

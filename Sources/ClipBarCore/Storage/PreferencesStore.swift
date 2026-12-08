@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import ServiceManagement
 
 public enum MenuBarIconStyle: String, CaseIterable, Codable, Sendable {
@@ -20,6 +21,7 @@ public extension Notification.Name {
     static let clipBarHotKeySettingDidChange = Notification.Name("com.rafay.clipbar.hotKeySettingDidChange")
 }
 
+@Observable
 @MainActor
 public final class PreferencesStore {
     public static let availableHistoryLimits: [Int] = [25, 50, 100, 200]
@@ -32,10 +34,11 @@ public final class PreferencesStore {
         static let menuBarIconStyle = "menuBarIconStyle"
     }
 
-    private let defaults: UserDefaults
-    private let ioQueue = DispatchQueue(label: "com.rafay.clipbar.prefs", qos: .utility)
+    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private let ioQueue = DispatchQueue(label: "com.rafay.clipbar.prefs", qos: .utility)
 
-    public var onMaxHistoryChanged: ((Int) -> Void)?
+    @ObservationIgnored public var onMaxHistoryChanged: ((Int) -> Void)?
+    @ObservationIgnored public var onCapturePausedChanged: ((Bool) -> Void)?
 
     public private(set) var maxHistoryCount: Int
     public private(set) var isCapturePaused: Bool
@@ -75,6 +78,7 @@ public final class PreferencesStore {
         guard isCapturePaused != paused else { return }
         isCapturePaused = paused
         persistAsync(paused, forKey: Keys.isCapturePaused)
+        onCapturePausedChanged?(paused)
     }
 
     public func setPasteDirectlyOnSelect(_ enabled: Bool) {
