@@ -81,7 +81,7 @@ Sources/
 ## Requirements
 
 - macOS 15.0+ (uses native `NSGlassEffectView` Liquid Glass on macOS 26/27, with automatic `NSVisualEffectView` fallback on macOS 15)
-- Xcode / Swift 6.0+
+- Xcode 26+ / Swift 6.0+ (Xcode compiles the adaptive app icon; with only the Command Line Tools the build uses a flat icon)
 
 ## Build & Install
 
