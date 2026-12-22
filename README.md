@@ -2,7 +2,7 @@
 
 A lightweight, fast, native macOS menu bar clipboard manager with **macOS Liquid Glass** UI — built in pure Swift 6 (`AppKit` + `SwiftUI`) with zero third-party dependencies.
 
-ClipBar focuses on the two things you actually copy all day — **messages/text** and **images/screenshots** — while staying out of your way at ~`0.0%` idle CPU and `<20 MB` RAM.
+ClipBar focuses on the two things you actually copy all day — **messages/text** and **images/screenshots** — while staying out of your way at ~`0.0%` idle CPU and about `30 MB` of memory.
 
 ---
 
@@ -80,6 +80,7 @@ Sources/
 
 ## Requirements
 
+- A Mac with Apple silicon or Intel
 - macOS 15.0+ (uses native `NSGlassEffectView` Liquid Glass on macOS 26/27, with automatic `NSVisualEffectView` fallback on macOS 15)
 - Xcode 26+ / Swift 6.0+ (Xcode compiles the adaptive app icon; with only the Command Line Tools the build uses a flat icon)
 

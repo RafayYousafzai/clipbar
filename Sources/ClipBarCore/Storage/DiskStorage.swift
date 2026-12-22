@@ -42,7 +42,15 @@ public final class DiskStorage: @unchecked Sendable {
             }
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .iso8601
-            return (try? decoder.decode([ClipboardItem].self, from: data)) ?? []
+            do {
+                return try decoder.decode([ClipboardItem].self, from: data)
+            } catch {
+                // Keep the unreadable file: the next save would otherwise replace the whole history.
+                let kept = baseDirectoryURL.appendingPathComponent("items-unreadable-\(Int(Date().timeIntervalSince1970)).json")
+                try? fileManager.moveItem(at: metadataFileURL, to: kept)
+                NSLog("ClipBar: couldn't read the history, kept it as \(kept.lastPathComponent)")
+                return []
+            }
         }
     }
 
@@ -72,11 +80,13 @@ public final class DiskStorage: @unchecked Sendable {
         blobsDirectoryURL.appendingPathComponent(fileName, isDirectory: false)
     }
 
-    public func writeBlobSynchronously(_ data: Data, fileName: String) {
+    /// Returns `false` if the data couldn't be saved (a full disk, for example).
+    @discardableResult
+    public func writeBlobSynchronously(_ data: Data, fileName: String) -> Bool {
         ioQueue.sync {
             ensureDirectoriesExist()
             let targetURL = blobsDirectoryURL.appendingPathComponent(fileName, isDirectory: false)
-            try? data.write(to: targetURL, options: .atomic)
+            return (try? data.write(to: targetURL, options: .atomic)) != nil
         }
     }
 

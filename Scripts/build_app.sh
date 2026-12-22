@@ -8,11 +8,16 @@ CONTENTS_DIR="$APP_BUNDLE/Contents"
 MACOS_DIR="$CONTENTS_DIR/MacOS"
 RESOURCES_DIR="$CONTENTS_DIR/Resources"
 
+# Universal: the same app runs on Apple silicon and Intel Macs. Building for both needs Xcode;
+# with only the Command Line Tools the app is built for this Mac's chip.
+ARCHS=(--arch arm64 --arch x86_64)
+xcodebuild -version >/dev/null 2>&1 || ARCHS=()
+
 echo "==> Building ClipBar (release)..."
 cd "$PROJECT_DIR"
-swift build -c release --disable-sandbox
+swift build -c release $ARCHS --disable-sandbox
 
-BIN_PATH="$(swift build -c release --show-bin-path)/ClipBar"
+BIN_PATH="$(swift build -c release $ARCHS --show-bin-path)/ClipBar"
 
 echo "==> Assembling ClipBar.app bundle..."
 rm -rf "$APP_BUNDLE"

@@ -183,7 +183,8 @@ public final class ClipboardStore {
         case let .image(pngData, width, height):
             let fileName = "\(itemID.uuidString).png"
             // Write PNG synchronously before appending so immediate thumbnail rendering finds the file on disk
-            storage.writeBlobSynchronously(pngData, fileName: fileName)
+            // (and skip the item if it couldn't be saved: it could never be pasted).
+            guard storage.writeBlobSynchronously(pngData, fileName: fileName) else { return }
             newItem = ClipboardItem(
                 id: itemID,
                 contentHash: payload.contentHash,

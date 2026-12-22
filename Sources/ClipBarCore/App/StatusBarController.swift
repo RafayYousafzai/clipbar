@@ -109,7 +109,7 @@ public final class StatusBarController: NSObject {
     private var iconObserver: NSObjectProtocol?
     private var hotKeyObserver: NSObjectProtocol?
     private var isPanelVisible = false
-    private weak var previousFrontmostApp: NSRunningApplication?
+    private var previousFrontmostApp: NSRunningApplication?
 
     public init(store: ClipboardStore) {
         self.store = store

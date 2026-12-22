@@ -40,6 +40,46 @@ struct ClipboardStoreAndStorageTests {
         return rep.representation(using: .png, properties: [:])!
     }
 
+    @Test("An unreadable history file is kept, not overwritten")
+    func unreadableHistoryIsKept() throws {
+        let (tempDir, defaults, suiteName, prefs, storage, _, pb) = try makeIsolatedEnvironment()
+        defer {
+            pb.releaseGlobally()
+            defaults.removePersistentDomain(forName: suiteName)
+            try? FileManager.default.removeItem(at: tempDir)
+        }
+        let damaged = Data("[{\"id\": broken".utf8)
+        try damaged.write(to: storage.metadataFileURL)
+
+        let store = ClipboardStore(preferences: prefs, storage: storage, pasteboard: pb)
+        #expect(store.items.isEmpty)
+        store.shutdown() // saves the (empty) history
+
+        let kept = try FileManager.default.contentsOfDirectory(at: tempDir, includingPropertiesForKeys: nil)
+            .filter { $0.lastPathComponent.hasPrefix("items-unreadable-") }
+        #expect(kept.count == 1)
+        #expect(try Data(contentsOf: #require(kept.first)) == damaged)
+    }
+
+    @Test("An image that can't be saved doesn't become a broken item")
+    func unsavableImageIsSkipped() throws {
+        let (tempDir, defaults, suiteName, _, storage, store, pb) = try makeIsolatedEnvironment()
+        defer {
+            pb.releaseGlobally()
+            defaults.removePersistentDomain(forName: suiteName)
+            try? FileManager.default.removeItem(at: tempDir)
+        }
+        // A plain file where the image folder should be makes every image write fail.
+        try FileManager.default.removeItem(at: storage.blobsDirectoryURL)
+        try Data().write(to: storage.blobsDirectoryURL)
+        store.ingest(
+            CapturedPasteboardPayload(contentHash: "x", body: .image(pngData: makeSamplePNGData(), width: 64, height: 40),
+                                      sourceAppBundleID: nil, sourceAppName: nil),
+            persistSynchronously: true
+        )
+        #expect(store.items.isEmpty)
+    }
+
     @Test("Deduplicates repeated copies and preserves pinned items across clear & pruning")
     func deduplicationPinningAndPruning() throws {
         let (tempDir, defaults, suiteName, prefs, _, store, pb) = try makeIsolatedEnvironment()
