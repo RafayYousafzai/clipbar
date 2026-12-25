@@ -46,6 +46,7 @@ ClipBar focuses on the two things you actually copy all day — **messages/text*
 - **Paste Directly on Select**: Optional auto-paste (`⌘V`) into the previously active app (uses macOS Accessibility only if you enable this toggle; off by default).
 - **History Limit**: `25`, `50` (default), `100`, or `200` unpinned items (pinned items are always preserved).
 - **Menu Bar Icon**: Choose between **Clipboard**, **Clipboard Circle**, and **Stacked Cards**.
+- **Show in Menu Bar**: Turn it off to hide the icon; ClipBar keeps working. Open ClipBar again from Spotlight or Applications to get back in. `⌥⌘V` works too.
 - **Launch at Login**: Native `SMAppService.mainApp` login item support.
 
 ---

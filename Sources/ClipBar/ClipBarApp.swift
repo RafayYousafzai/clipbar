@@ -17,6 +17,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.statusBar = StatusBarController(store: clipboardStore)
     }
 
+    /// Opening the app again (Spotlight, Applications) shows the panel, also when the menu bar icon is hidden.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        statusBar?.reopen()
+        return false
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         store?.shutdown()
     }

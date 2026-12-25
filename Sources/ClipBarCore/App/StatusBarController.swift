@@ -98,7 +98,8 @@ public final class StatusBarController: NSObject {
     private static let shadowMarginTop: CGFloat = 6.0
 
     private let store: ClipboardStore
-    private let statusItem: NSStatusItem
+    private let menuBarIcon: MenuBarIcon
+    private var statusItem: NSStatusItem { menuBarIcon.statusItem }
     private var hotKeyManager: GlobalHotKeyManager!
     private var panel: LiquidGlassPanel!
     private var hostingView: FirstMouseHostingView<ClipBarRootView>!
@@ -113,11 +114,12 @@ public final class StatusBarController: NSObject {
 
     public init(store: ClipboardStore) {
         self.store = store
-        self.statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        self.menuBarIcon = MenuBarIcon()
         super.init()
 
         configureLiquidGlassPanel()
         configureStatusButton()
+        menuBarIcon.onHide = { [weak self] in self?.closePopover() }
         configureHotKey()
 
         store.onStructureChanged = { [weak self] in
@@ -159,6 +161,8 @@ public final class StatusBarController: NSObject {
                 self.hotKeyManager.setEnabled(self.store.preferences.globalHotKeyEnabled)
             }
         }
+
+        if menuBarIcon.shouldOpenAtLaunch { openPanel() }
     }
 
     private func configureHotKey() {
@@ -169,7 +173,7 @@ public final class StatusBarController: NSObject {
     }
 
     private func configureLiquidGlassPanel() {
-        let rootView = ClipBarRootView(store: store, onLayoutChanged: { [weak self] in
+        let rootView = ClipBarRootView(store: store, menuBarIcon: menuBarIcon, onLayoutChanged: { [weak self] in
             DispatchQueue.main.async { [weak self] in
                 self?.syncPanelHeightIfNeeded()
             }
@@ -412,18 +416,18 @@ public final class StatusBarController: NSObject {
                 NSColor.black.setFill()
 
                 // Board outline matching 1.45pt native macOS menu bar stroke weight
-                let boardRect = NSRect(x: 3.9, y: 2.3, width: 10.2, height: 12.2)
+                let boardRect = NSRect(x: 3.9, y: 2.725, width: 10.2, height: 11.9)
                 let boardPath = NSBezierPath(roundedRect: boardRect, xRadius: 2.5, yRadius: 2.5)
                 boardPath.lineWidth = 1.45
                 boardPath.stroke()
 
                 // Top clip pill
-                let clipRect = NSRect(x: 6.4, y: 13.5, width: 5.2, height: 2.3)
+                let clipRect = NSRect(x: 6.4, y: 13.7, width: 5.2, height: 2.3)
                 NSBezierPath(roundedRect: clipRect, xRadius: 1.15, yRadius: 1.15).fill()
 
                 // Two crisp content lines
-                let line1 = NSRect(x: 6.2, y: 9.0, width: 5.6, height: 1.35)
-                let line2 = NSRect(x: 6.2, y: 6.1, width: 3.9, height: 1.35)
+                let line1 = NSRect(x: 6.2, y: 9.3, width: 5.6, height: 1.35)
+                let line2 = NSRect(x: 6.2, y: 6.4, width: 3.9, height: 1.35)
                 NSBezierPath(roundedRect: line1, xRadius: 0.67, yRadius: 0.67).fill()
                 NSBezierPath(roundedRect: line2, xRadius: 0.67, yRadius: 0.67).fill()
                 return true
@@ -462,23 +466,23 @@ public final class StatusBarController: NSObject {
                 NSColor.black.setFill()
 
                 // Front card
-                let front = NSRect(x: 3.2, y: 3.0, width: 9.8, height: 9.8)
+                let front = NSRect(x: 2.725, y: 2.725, width: 10.4, height: 10.4)
                 let frontPath = NSBezierPath(roundedRect: front, xRadius: 2.3, yRadius: 2.3)
                 frontPath.lineWidth = 1.45
                 frontPath.stroke()
 
                 // Back card L-arc
                 let backPath = NSBezierPath()
-                backPath.move(to: NSPoint(x: 6.4, y: 14.8))
-                backPath.line(to: NSPoint(x: 12.6, y: 14.8))
+                backPath.move(to: NSPoint(x: 6.1, y: 15.275))
+                backPath.line(to: NSPoint(x: 12.975, y: 15.275))
                 backPath.appendArc(
-                    withCenter: NSPoint(x: 12.6, y: 12.6),
-                    radius: 2.2,
+                    withCenter: NSPoint(x: 12.975, y: 12.975),
+                    radius: 2.3,
                     startAngle: 90,
                     endAngle: 0,
                     clockwise: true
                 )
-                backPath.line(to: NSPoint(x: 14.8, y: 6.4))
+                backPath.line(to: NSPoint(x: 15.275, y: 6.1))
                 backPath.lineWidth = 1.45
                 backPath.lineCapStyle = .round
                 backPath.stroke()
@@ -491,7 +495,7 @@ public final class StatusBarController: NSObject {
 
     @objc private func handleStatusItemClick(_ sender: NSStatusBarButton) {
         guard let event = NSApp.currentEvent else {
-            togglePanel(sender)
+            togglePanel()
             return
         }
 
@@ -499,26 +503,33 @@ public final class StatusBarController: NSObject {
             if isPanelVisible { closePopover() }
             showQuickContextMenu(on: sender)
         } else {
-            togglePanel(sender)
+            togglePanel()
         }
     }
 
     public func toggleFromHotKey() {
-        guard let button = statusItem.button else { return }
-        togglePanel(button)
+        togglePanel()
     }
 
-    private func togglePanel(_ sender: NSStatusBarButton) {
+    /// Opening the app again shows the panel, the only way in while the icon is hidden.
+    public func reopen() {
+        if !isPanelVisible { openPanel() }
+    }
+
+    private func togglePanel() {
         if isPanelVisible {
             closePopover()
         } else {
-            openPanel(below: sender)
+            openPanel()
         }
     }
 
-    private func openPanel(below button: NSStatusBarButton) {
-        if let front = NSWorkspace.shared.frontmostApplication,
-           front.processIdentifier != ProcessInfo.processInfo.processIdentifier {
+    private func openPanel() {
+        // Opened from Spotlight or Applications, ClipBar itself is in front; the app the user came from
+        // still owns the menu bar, and that is where a paste has to go.
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        if let front = [NSWorkspace.shared.frontmostApplication, NSWorkspace.shared.menuBarOwningApplication]
+            .compactMap({ $0 }).first(where: { $0.processIdentifier != ownPID }) {
             previousFrontmostApp = front
         }
 
@@ -531,14 +542,14 @@ public final class StatusBarController: NSObject {
         hostingView.invalidateIntrinsicContentSize()
         hostingView.layoutSubtreeIfNeeded()
         let cardSize = hostingView.fittingSize
-        let frame = anchoredWindowFrame(forCardSize: cardSize, below: button)
+        let frame = anchoredWindowFrame(forCardSize: cardSize)
 
         panel.setFrame(frame, display: true)
         panel.alphaValue = 1.0
         panel.makeFirstResponder(nil)
         panel.makeKeyAndOrderFront(nil)
         isPanelVisible = true
-        button.highlight(true)
+        statusItem.button?.highlight(true)
 
         installDismissMonitors()
     }
@@ -553,11 +564,11 @@ public final class StatusBarController: NSObject {
     }
 
     private func syncPanelHeightIfNeeded() {
-        guard isPanelVisible, let button = statusItem.button, button.window != nil else { return }
+        guard isPanelVisible else { return }
         hostingView.invalidateIntrinsicContentSize()
         hostingView.layoutSubtreeIfNeeded()
         let cardSize = hostingView.fittingSize
-        let nextFrame = anchoredWindowFrame(forCardSize: cardSize, below: button)
+        let nextFrame = anchoredWindowFrame(forCardSize: cardSize)
         if abs(nextFrame.height - panel.frame.height) > 0.5 {
             panel.setFrame(nextFrame, display: true)
             panel.contentView?.needsLayout = true
@@ -565,36 +576,20 @@ public final class StatusBarController: NSObject {
         }
     }
 
-    private func anchoredWindowFrame(forCardSize cardSize: NSSize, below button: NSStatusBarButton) -> NSRect {
-        let totalWidth = cardSize.width + Self.shadowMarginSide * 2
-        let totalHeight = cardSize.height + Self.shadowMarginTop + Self.shadowMarginBottom
-
-        guard let buttonWindow = button.window else {
-            return NSRect(origin: .zero, size: NSSize(width: totalWidth, height: totalHeight))
-        }
-
-        let buttonScreenRect = buttonWindow.convertToScreen(button.convert(button.bounds, to: nil))
-        let screenFrame = buttonWindow.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-
-        var cardOriginX = round(buttonScreenRect.midX - cardSize.width / 2.0)
-        cardOriginX = min(cardOriginX, screenFrame.maxX - cardSize.width - 8.0)
-        cardOriginX = max(cardOriginX, screenFrame.minX + 8.0)
-
-        let windowOriginX = cardOriginX - Self.shadowMarginSide
-        let windowOriginY = round(buttonScreenRect.minY - totalHeight)
+    private func anchoredWindowFrame(forCardSize cardSize: NSSize) -> NSRect {
+        let card = menuBarIcon.cardFrame(size: cardSize, gap: Self.shadowMarginTop, on: isPanelVisible ? panel.screen : nil)
         exteriorShadowView?.cardFrameInSelf = NSRect(
             x: Self.shadowMarginSide,
             y: Self.shadowMarginBottom,
             width: cardSize.width,
             height: cardSize.height
         )
-        return NSRect(x: windowOriginX, y: windowOriginY, width: totalWidth, height: totalHeight)
-    }
-
-    private func isMouseOverStatusButton(_ screenPoint: NSPoint) -> Bool {
-        guard let button = statusItem.button, let win = button.window else { return false }
-        let rect = win.convertToScreen(button.convert(button.bounds, to: nil)).insetBy(dx: -4, dy: -4)
-        return rect.contains(screenPoint)
+        return NSRect(
+            x: card.minX - Self.shadowMarginSide,
+            y: card.minY - Self.shadowMarginBottom,
+            width: cardSize.width + Self.shadowMarginSide * 2,
+            height: cardSize.height + Self.shadowMarginTop + Self.shadowMarginBottom
+        )
     }
 
     private func installDismissMonitors() {
@@ -604,7 +599,7 @@ public final class StatusBarController: NSObject {
             let clickLocation = NSEvent.mouseLocation
             Task { @MainActor [weak self] in
                 guard let self, self.isPanelVisible else { return }
-                if self.isMouseOverStatusButton(clickLocation) || self.panel.frame.contains(clickLocation) {
+                if self.menuBarIcon.contains(clickLocation) || self.panel.frame.contains(clickLocation) {
                     return
                 }
                 self.closePopover()
@@ -666,6 +661,7 @@ public final class StatusBarController: NSObject {
         menu.addItem(iconSubmenuItem)
 
         menu.addItem(.separator())
+        menu.addItem(menuBarIcon.makeHideItem())
 
         let quitItem = NSMenuItem(title: "Quit ClipBar", action: #selector(quitAppAction), keyEquivalent: "q")
         quitItem.target = self

@@ -9,7 +9,10 @@ public struct ClipBarRootView: View {
     @FocusState private var isSearchFocused: Bool
     @State private var launchAtLogin: Bool = false
 
-    public init(store: ClipboardStore, onLayoutChanged: (() -> Void)? = nil) {
+    @ObservedObject private var menuBarIcon: MenuBarIcon
+
+    public init(store: ClipboardStore, menuBarIcon: MenuBarIcon, onLayoutChanged: (() -> Void)? = nil) {
+        self.menuBarIcon = menuBarIcon
         self.store = store
         self.onLayoutChanged = onLayoutChanged
     }
@@ -336,6 +339,11 @@ public struct ClipBarRootView: View {
                     }
                 }
             }
+
+            Toggle("Show in Menu Bar", isOn: Binding(
+                get: { menuBarIcon.isWanted },
+                set: { menuBarIcon.setWanted($0) }
+            ))
 
             Toggle("Launch at Login", isOn: Binding(
                 get: { launchAtLogin },
